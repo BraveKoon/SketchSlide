@@ -1,0 +1,34 @@
+import type { Deck, Slide, Element, Rect, Asset } from './deck.js';
+export function addSlide(deck: Deck, slide: Slide, afterIndex?: number): Deck;
+export function duplicateSlide(deck: Deck, index: number): Deck;
+export function deleteSlide(deck: Deck, index: number): Deck;
+export function moveSlide(deck: Deck, from: number, to: number): Deck;
+export function setSlide(deck: Deck, index: number, patch: Partial<Slide>): Deck;
+export function toggleHidden(deck: Deck, index: number): Deck;
+export function setNotes(deck: Deck, index: number, notes: string): Deck;
+export function setTitle(deck: Deck, title: string): Deck;
+export function addElement(deck: Deck, si: number, element: Element): Deck;
+export function updateElement(deck: Deck, si: number, id: string, patch: Record<string, unknown>): Deck;
+export function removeElement(deck: Deck, si: number, id: string): Deck;
+export function duplicateElement(deck: Deck, si: number, id: string): { deck: Deck; id: string | null };
+export function reorderElement(deck: Deck, si: number, id: string, mode: 'front' | 'back' | 'forward' | 'backward'): Deck;
+export function setCell(deck: Deck, si: number, id: string, r: number, c: number, value: string): Deck;
+export function resizeTable(deck: Deck, si: number, id: string, op: 'addRow' | 'removeRow' | 'addCol' | 'removeCol'): Deck;
+export function addAsset(deck: Deck, asset: Asset): { deck: Deck; id: string };
+export function pruneAssets(deck: Deck): Deck;
+export function applyTheme(deck: Deck, themeId: string): Deck;
+export function applyFontPair(deck: Deck, pairId: string): Deck;
+export function currentFontPairId(deck: Deck): string | null;
+export interface History { present: Deck; past: Deck[]; future: Deck[]; limit: number; mergeKey: string | null }
+export function createHistory(initial: Deck, limit?: number): History;
+export function commit(h: History, next: Deck, mergeKey?: string | null): History;
+export function undo(h: History): History;
+export function redo(h: History): History;
+export function canUndo(h: History): boolean;
+export function canRedo(h: History): boolean;
+export interface Guide { axis: 'x' | 'y'; pos: number; from: number; to: number }
+export function computeSnap(rect: Rect, others: Rect[], opts?: { threshold?: number; width?: number; height?: number }): { dx: number; dy: number; guides: Guide[] };
+export type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+export function resizeRect(rect: Rect, handle: Handle, dx: number, dy: number, opts?: { keepRatio?: boolean; minW?: number; minH?: number }): Rect;
+export function alignRect(rect: Rect, mode: 'left' | 'centerX' | 'right' | 'top' | 'middleY' | 'bottom', width?: number, height?: number, margin?: number): Rect;
+export function clampToSlide<T extends Rect>(r: T): T;

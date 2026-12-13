@@ -1,0 +1,58 @@
+{
+  "name": "sketchslide-desktop",
+  "productName": "SketchSlide",
+  "version": "0.1.0",
+  "description": "무료 프레젠테이션 만들기 — 워터마크·광고·로그인 없음",
+  "author": "BraveKoon",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:mac": "electron-builder --mac pkg --universal"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^0.1.80",
+    "@xmldom/xmldom": "^0.8.10",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.bravekoon.sketchslide",
+    "productName": "SketchSlide",
+    "copyright": "Copyright © BraveKoon",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "package.json"],
+    "fileAssociations": [
+      { "ext": "sketchslide", "name": "SketchSlide 발표", "role": "Editor" }
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.png",
+      "artifactName": "SketchSlide-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "language": "1042",
+      "shortcutName": "SketchSlide"
+    },
+    "mac": {
+      "target": [{ "target": "pkg", "arch": ["universal"] }],
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "SketchSlide.${ext}"
+    },
+    "pkg": { "installLocation": "/Applications", "allowAnywhere": true, "allowCurrentUserHome": false }
+  },
+  "repository": { "type": "git", "url": "https://github.com/BraveKoon/SketchSlide.git" },
+  "homepage": "https://github.com/BraveKoon/SketchSlide"
+}

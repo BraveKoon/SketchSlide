@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SketchSlide</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <button class="brand" id="btnHome" title="처음 화면으로"><span class="logo" aria-hidden="true"></span><span class="brand-name">SketchSlide</span></button>
+    <input id="title" class="title-input" aria-label="발표 제목" maxlength="80" spellcheck="false" />
+    <span class="save-state" id="saveState"></span>
+    <div class="spacer"></div>
+    <button class="btn ghost" id="btnUndo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button>
+    <button class="btn ghost" id="btnRedo" title="다시 실행 (Ctrl+Shift+Z)">↷ 다시</button>
+    <span class="sep"></span>
+    <button class="btn ghost" id="btnOpen" title="열기 (Ctrl+O)">열기</button>
+    <button class="btn ghost" id="btnSave" title="저장 (Ctrl+S)">저장</button>
+    <button class="btn secondary" id="btnTheme">🎨 테마</button>
+    <button class="btn secondary" id="btnExport">내보내기 ▾</button>
+    <button class="btn primary" id="btnPresent" title="발표 (F5)">▶ 발표</button>
+  </header>
+
+  <div class="app">
+    <aside class="slides" aria-label="슬라이드 목록"><div class="slide-list" id="slideList"></div></aside>
+
+    <main class="center">
+      <div class="insertbar" role="toolbar" aria-label="넣기">
+        <span class="insert-label">넣기</span>
+        <button class="btn tool big" id="btnText">Ｔ 글자</button>
+        <button class="btn tool big" id="btnPhoto">🖼 사진</button>
+        <button class="btn tool big" id="btnShape">◆ 도형 ▾</button>
+        <button class="btn tool big" id="btnTable">▦ 표</button>
+        <span class="insert-hint">두 번 누르면 글자를 고칠 수 있어요</span>
+      </div>
+      <div class="stage-wrap" id="stageWrap">
+        <div class="stage" id="stage" tabindex="-1">
+          <canvas id="canvas"></canvas>
+          <div class="overlay" id="overlay">
+            <div class="layer" id="selLayer"></div>
+            <div class="layer" id="editLayer"></div>
+          </div>
+        </div>
+      </div>
+      <div class="notes"><label for="notes">발표자 노트 <span class="muted">(발표할 때 나만 볼 수 있어요)</span></label><textarea id="notes" rows="3" placeholder="이 슬라이드에서 할 말을 적어 두세요"></textarea></div>
+    </main>
+
+    <aside class="inspector" id="inspector" aria-label="꾸미기"></aside>
+  </div>
+
+  <div id="welcome" class="welcome" hidden></div>
+  <div id="modal" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

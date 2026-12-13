@@ -1,0 +1,25 @@
+{
+  "id": "sketchslide",
+  "name": "SketchSlide",
+  "series": "Sketch",
+  "tagline": "발표 자료를 쉽고 빠르게",
+  "description": "템플릿으로 시작해 글자·사진·도형·표를 넣고 PPTX·PDF·PNG로 내보내는 무료 프레젠테이션 앱. 슬라이드 수 제한·워터마크·광고·로그인이 없고 모든 처리는 기기 안에서 이뤄집니다.",
+  "free": true,
+  "repository": "https://github.com/BraveKoon/SketchSlide",
+  "icon": "desktop/build/icon.png",
+  "theme": { "background": "#F4F1EA", "surface": "#FFFFFF", "accent": "#D97757" },
+  "downloads": {
+    "windows": {
+      "label": "Windows 설치 파일 (.exe)",
+      "file": "SketchSlide-Setup.exe",
+      "url": "https://github.com/BraveKoon/SketchSlide/releases/latest/download/SketchSlide-Setup.exe"
+    },
+    "macos": {
+      "label": "macOS 설치 파일 (.pkg, Apple Silicon + Intel)",
+      "file": "SketchSlide.pkg",
+      "url": "https://github.com/BraveKoon/SketchSlide/releases/latest/download/SketchSlide.pkg"
+    },
+    "releases": "https://github.com/BraveKoon/SketchSlide/releases/latest"
+  },
+  "ios": { "bundleId": "com.bravekoon.sketchslide", "distribution": "testflight" }
+}

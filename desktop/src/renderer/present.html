@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self'" />
+  <title>SketchSlide 발표</title>
+  <link rel="stylesheet" href="present.css" />
+</head>
+<body>
+  <!-- audience: full-screen slide -->
+  <div id="audience" hidden>
+    <canvas id="aCanvas"></canvas>
+    <div id="aHint" class="a-hint">← → 로 넘기기 · B 화면 끄기 · P 발표자 보기 · Esc 끝내기</div>
+  </div>
+
+  <!-- presenter: notes, timer, next slide -->
+  <div id="presenter" hidden>
+    <header class="p-top">
+      <div class="p-timer"><span id="pTime" class="p-time">00:00</span>
+        <button id="pToggle" class="p-btn">일시정지</button><button id="pReset" class="p-btn">다시 시작</button></div>
+      <div id="pClock" class="p-clock"></div>
+      <div class="p-spacer"></div>
+      <button id="pBlank" class="p-btn">화면 끄기 (B)</button>
+      <button id="pEnd" class="p-btn danger">발표 끝내기</button>
+    </header>
+    <main class="p-main">
+      <section class="p-left">
+        <div class="p-label">지금 <span id="pCount"></span></div>
+        <canvas id="pCurrent"></canvas>
+        <div class="p-nav"><button id="pPrev" class="p-btn big">← 이전</button><button id="pNext" class="p-btn big primary">다음 →</button></div>
+        <div class="p-label">다음 슬라이드</div>
+        <canvas id="pNextCanvas"></canvas>
+      </section>
+      <section class="p-right">
+        <div class="p-label">발표자 노트 <span class="p-size"><button id="pSmaller" class="p-btn">가−</button><button id="pBigger" class="p-btn">가＋</button></span></div>
+        <div id="pNotes" class="p-notes"></div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="present.js"></script>
+</body>
+</html>

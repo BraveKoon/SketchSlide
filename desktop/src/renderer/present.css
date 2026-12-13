@@ -1,0 +1,30 @@
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: #000; color: #F4F1EA; font-family: -apple-system, 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif; overflow: hidden; }
+[hidden] { display: none !important; }
+#audience { position: fixed; inset: 0; display: grid; place-items: center; background: #000; cursor: none; }
+#audience.show-cursor { cursor: default; }
+#audience canvas { display: block; }
+.a-hint { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.7); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 14px; transition: opacity .6s; }
+.a-hint.gone { opacity: 0; }
+#presenter { position: fixed; inset: 0; background: #1F1B17; display: flex; flex-direction: column; }
+.p-top { display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: #2B2623; border-bottom: 1px solid #3a342f; }
+.p-timer { display: flex; align-items: center; gap: 10px; }
+.p-time { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 1px; color: #FFB89E; min-width: 120px; }
+.p-clock { color: #A99F94; font-size: 16px; font-variant-numeric: tabular-nums; }
+.p-spacer { flex: 1; }
+.p-btn { font: inherit; font-weight: 600; background: #3a342f; color: #F4F1EA; border: 0; border-radius: 10px; padding: 7px 14px; cursor: pointer; }
+.p-btn:hover { background: #4a423b; }
+.p-btn.big { padding: 11px 22px; font-size: 17px; flex: 1; }
+.p-btn.primary { background: #D97757; } .p-btn.primary:hover { background: #C5623F; }
+.p-btn.danger { background: #7a2a26; }
+.p-main { flex: 1; display: grid; grid-template-columns: minmax(300px, 42%) 1fr; gap: 18px; padding: 16px 18px; min-height: 0; }
+.p-left { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; }
+.p-label { font-size: 13px; font-weight: 700; color: #A99F94; display: flex; align-items: center; gap: 8px; }
+.p-size { margin-left: auto; display: flex; gap: 6px; }
+.p-left canvas { width: min(100%, calc((100vh - 290px) / 2 * 16 / 9)); height: auto; aspect-ratio: 16 / 9; border-radius: 8px; background: #000; }
+.p-left { scrollbar-color: #4a423b #1F1B17; }
+#pNextCanvas { opacity: .85; }
+.p-nav { display: flex; gap: 10px; margin: 4px 0 8px; }
+.p-right { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.p-notes { flex: 1; overflow-y: auto; background: #2B2623; border-radius: 14px; padding: 18px 22px; font-size: 28px; line-height: 1.55; white-space: pre-wrap; user-select: text; }
+.p-notes:empty::before { content: '이 슬라이드에는 노트가 없어요.'; color: #7d746a; font-size: 20px; }

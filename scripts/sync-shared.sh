@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 targets=(mobile/src/shared desktop/src/shared)
 files=(
   bytes.js bytes.d.ts themes.js themes.d.ts shapes.js shapes.d.ts deck.js deck.d.ts
-  templates.js templates.d.ts edit.js edit.d.ts pptx.js pptx.d.ts pdf.js pdf.d.ts files.js files.d.ts
+  hwp.js hwp.d.ts hwpdeck.js hwpdeck.d.ts templates.js templates.d.ts edit.js edit.d.ts pptx.js pptx.d.ts pdf.js pdf.d.ts files.js files.d.ts
 )
 status=0
 for t in "${targets[@]}"; do

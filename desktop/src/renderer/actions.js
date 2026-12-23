@@ -2,7 +2,8 @@
 import { SLIDE_W, SLIDE_H, makeText, makeShape, makeImage, makeTable, fitInside, createDeck, loadDeck, saveDeckJson, visibleSlides, newId } from '../shared/deck.js';
 import * as E from '../shared/edit.js';
 import { slideFromTemplate, STARTER_TEMPLATES } from '../shared/templates.js';
-import { S, deck, slide, selected, update, select, goto, setDeck, markSaved, notify, undo } from './store.js';
+import { deckFromHwp } from '../shared/hwpdeck.js';
+import { S, deck, slide, selected, update, select, goto, setDeck, markSaved, notify, undo, dirty, onLeave } from './store.js';
 import { toast, importImage, slideToPng, waitForImages } from './util.js';
 
 const api = window.sketchslide;
@@ -117,22 +118,76 @@ export function startEditing(id, r, c) {
 
 // ── files ────────────────────────────────────────────────────────────────────
 export function newDeck(themeId) {
-  const d = createDeck({ themeId, slides: STARTER_TEMPLATES.map(slideFromTemplate) });
-  setDeck(d);
+  setDeck(createDeck({ themeId, slides: STARTER_TEMPLATES.map(slideFromTemplate) }), { fresh: true });
 }
-export function loadFromText(text, path = null) {
-  try { setDeck(loadDeck(text), { filePath: path, saved: true }); return true; }
-  catch (err) { toast(err.message); return false; }
+
+// Every deck is kept automatically (see main process: recents.js), so switching decks or closing never loses work.
+let saveTimer = 0, savingFile = null, kept = {};
+export function scheduleAutosave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushAutosave, 1200);
 }
-export async function openFile() {
-  const f = await api.openDeck();
-  if (f) return loadFromText(f.text, f.path);
-  return false;
+export async function flushAutosave() {
+  clearTimeout(saveTimer);
+  const d = deck();
+  let path = S.filePath, changed = dirty();
+  if (d === S.untouched) return;
+  if (savingFile) { // the save goes first; anything newer than what it wrote is kept afterwards
+    const r = await savingFile;
+    if (r && r.d.id === d.id && r.from === path) { path = r.path; changed = d !== r.d; }
+  }
+  if (kept.d === d && kept.path === path && kept.dirty === changed) return; // nothing new
+  kept = { d, path, dirty: changed };
+  await api.autosave({ id: d.id, path, text: saveDeckJson(d), title: d.title, slides: d.slides.length, dirty: changed }).catch(() => { kept = {}; });
+}
+onLeave(flushAutosave);
+
+/** Shows what the main process opened: {path, text, unsaved} | {name, hwp} | {error} */
+export async function showOpened(f) {
+  if (!f) return false;
+  if (f.error) { toast(f.error, { ms: 7000 }); return false; }
+  if (f.hwp) return importHwp(f);
+  let d;
+  try { d = loadDeck(f.text); } catch (err) { toast(err.message); return false; }
+  setDeck(d, { filePath: f.path, saved: !f.unsaved });
+  if (f.unsaved && f.path) toast('저장하지 않은 변경 내용까지 이어서 열었어요.', { ms: 9000, action: { label: '저장된 파일로 열기', run: async () => { if (S.filePath !== f.path) return; S.untouched = deck(); showOpened(await api.recent.revert(f.path)); } } });
+  return true;
+}
+async function importHwp({ name, hwp }) {
+  toast('한글 문서를 슬라이드로 옮기고 있어요…', { ms: 60000 });
+  try {
+    const { deck: d, skippedImages, truncated } = await deckFromHwp(hwp, { name, convertImage: (bytes, ext) => importImage({ mime: ext === 'jpg' ? 'image/jpeg' : `image/${ext}`, bytes }) });
+    setDeck(d); // a new deck: saving never overwrites the .hwp file
+    const notes = [skippedImages ? `그림 ${skippedImages}개는 지원하지 않는 형식이라 뺐어요.` : '', truncated ? `내용이 길어 앞의 ${d.slides.length}장까지만 옮겼어요.` : ''].filter(Boolean).join(' ');
+    toast(`한글 문서를 슬라이드 ${d.slides.length}장으로 옮겼어요. ${notes}`, { ms: notes ? 9000 : 5000 });
+    return true;
+  } catch (err) { toast(err.message, { ms: 7000 }); return false; }
+}
+export async function openFile() { await flushAutosave(); return showOpened(await api.openDeck()); }
+export async function openRecent(key) { await flushAutosave(); return showOpened(await api.recent.open(key)); }
+/** A deck or Hancom file dropped onto the window. */
+export async function openDropped(file) {
+  if (/\.sketchslide$/i.test(file.name)) { // a copy with its own id, so dropping the same file twice never replaces earlier edits
+    try { setDeck({ ...loadDeck(await file.text()), id: newId('d') }); return true; } catch (err) { toast(err.message); return false; }
+  }
+  return showOpened(await api.readHwp({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }));
 }
 export async function saveFile(saveAs = false) {
-  const r = await api.saveDeck({ path: S.filePath, text: saveDeckJson(deck()), name: deck().title, saveAs });
-  if (r.saved) { markSaved(r.path); toast('저장했어요.', { action: { label: '폴더 열기', run: () => api.reveal(r.path) } }); }
-  return r.saved;
+  if (savingFile) return false;
+  clearTimeout(saveTimer);
+  const d = deck(), from = S.filePath;
+  let done;
+  savingFile = new Promise((res) => { done = res; });
+  let r = null;
+  try { r = await api.saveDeck({ path: from, id: d.id, text: saveDeckJson(d), name: d.title, slides: d.slides.length, saveAs }); }
+  catch { toast('저장하지 못했어요. 저장 공간이나 폴더 권한을 확인해 주세요.'); }
+  // Another deck may have been opened meanwhile: it must not take over this file's path.
+  if (r?.saved && deck().id === d.id && S.filePath === from) markSaved(r.path, d);
+  savingFile = null;
+  done(r?.saved ? { d, from, path: r.path } : null);
+  scheduleAutosave();
+  if (r?.saved) toast('저장했어요.', { action: { label: '폴더 열기', run: () => api.reveal(r.path) } });
+  return !!r?.saved;
 }
 
 // ── export ───────────────────────────────────────────────────────────────────

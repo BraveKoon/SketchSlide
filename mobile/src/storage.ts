@@ -20,27 +20,43 @@ function readIndex(): DeckMeta[] {
     return Array.isArray(list) ? list : [];
   } catch { return []; }
 }
-function writeIndex(list: DeckMeta[]) {
-  const f = indexFile();
-  f.create({ overwrite: true });
-  f.write(JSON.stringify(list));
+/** Written beside the old file and then swapped in, so a full disk or a crash while writing never costs the last good version. */
+function replaceFile(f: File, text: string) {
+  const tmp = new File(dir(), `${f.name}.tmp`);
+  tmp.create({ overwrite: true });
+  tmp.writeSync(text);
+  tmp.moveSync(f, { overwrite: true });
 }
+const writeIndex = (list: DeckMeta[]) => replaceFile(indexFile(), JSON.stringify(list));
 
+/** Every deck on this device, most recently edited first. */
 export function listDecks(): DeckMeta[] {
-  const list = readIndex().filter((m) => deckFile(m.id).exists);
+  const known = new Map(readIndex().filter((m) => m && typeof m.id === 'string').map((m) => [m.id, m]));
+  const list: DeckMeta[] = [];
+  for (const f of dir().list()) { // the swap is remove + move: finish one that was cut off in between
+    if (!(f instanceof File) || !f.name.endsWith('.sketchslide.tmp')) continue;
+    const target = new File(dir(), f.name.slice(0, -'.tmp'.length));
+    try { if (!target.exists) { loadDeck(f.textSync()); f.moveSync(target); } } catch { /* half-written: leave it */ }
+  }
+  for (const f of dir().list()) {
+    if (!(f instanceof File) || !f.name.endsWith('.sketchslide')) continue;
+    const id = f.name.slice(0, -'.sketchslide'.length);
+    const meta = known.get(id);
+    if (meta) { list.push(meta); continue; }
+    // The index lost this deck (damaged or interrupted): read it from the file so it can still be continued.
+    try { const d = loadDeck(f.textSync()); list.push({ id, title: d.title, slides: d.slides.length, updatedAt: new Date(f.lastModified ?? 0).toISOString() }); } catch { /* not a readable deck */ }
+  }
   return list.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
 }
 export function saveDeck(deck: Deck) {
-  const text = saveDeckJson(deck);
-  const f = deckFile(deck.id);
-  f.create({ overwrite: true });
-  f.write(text);
+  replaceFile(deckFile(deck.id), saveDeckJson(deck));
   const meta: DeckMeta = { id: deck.id, title: deck.title, slides: deck.slides.length, updatedAt: new Date().toISOString() };
-  writeIndex([meta, ...readIndex().filter((m) => m.id !== deck.id)]);
+  writeIndex([meta, ...listDecks().filter((m) => m.id !== deck.id)]);
 }
-export function openDeck(id: string): Deck { return loadDeck(deckFile(id).textSync()); }
+/** The file name is the identity: a deck always saves back to the file it was opened from. */
+export function openDeck(id: string): Deck { return { ...loadDeck(deckFile(id).textSync()), id }; }
 export function removeDeck(id: string) {
   const f = deckFile(id);
   if (f.exists) f.delete();
-  writeIndex(readIndex().filter((m) => m.id !== id));
+  writeIndex(listDecks().filter((m) => m.id !== id));
 }

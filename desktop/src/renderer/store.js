@@ -10,6 +10,7 @@ export const S = {
   editing: null,    // {id, r?, c?} while typing inside an element
   filePath: null,   // where the deck was last saved
   savedMark: null,  // deck object that matches the file on disk
+  untouched: null,  // a brand-new deck nobody has changed yet (not worth keeping)
   clipboard: null,
 };
 
@@ -23,10 +24,14 @@ export const selected = () => slide()?.elements.find((e) => e.id === S.sel) ?? n
 export const dirty = () => S.savedMark !== deck();
 export const history = () => ({ canUndo: canUndo(S.hist), canRedo: canRedo(S.hist) });
 
-export function setDeck(d, { filePath = null, saved = false } = {}) {
+const leaving = new Set();
+/** Runs just before another deck replaces the current one. */
+export const onLeave = (fn) => { leaving.add(fn); };
+export function setDeck(d, { filePath = null, saved = false, fresh = false } = {}) {
+  if (S.hist) leaving.forEach((fn) => fn());
   S.hist = createHistory(d);
   S.si = 0; S.sel = null; S.live = null; S.guides = []; S.editing = null; S.filePath = filePath;
-  S.savedMark = saved ? d : null;
+  S.savedMark = saved ? d : null; S.untouched = fresh ? d : null;
   notify();
 }
 function fix() {
@@ -49,7 +54,7 @@ export function goto(i) {
   if (n === S.si && S.sel === null) return;
   S.si = n; S.sel = null; S.editing = null; S.live = null; S.guides = []; notify();
 }
-export const markSaved = (filePath) => { S.savedMark = deck(); if (filePath) S.filePath = filePath; notify(); };
+export const markSaved = (filePath, d = deck()) => { S.savedMark = d; S.untouched = null; if (filePath) S.filePath = filePath; notify(); };
 
 /** The deck as drawn on the stage: includes the in-progress drag and hides text being typed. */
 export function viewDeck() {

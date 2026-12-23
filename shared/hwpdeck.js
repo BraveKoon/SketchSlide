@@ -7,8 +7,27 @@ const AREA = { x: 80, y: 190, w: 1120, h: 460 };
 export const MAX_SLIDES = 500;
 const BODY = 28, BODY_LH = 1.45, GAP = 24;
 
-const units = (s) => { let n = 0; for (const ch of s) n += ch.codePointAt(0) > 0x2e7f ? 1 : 0.6; return n; };
-const lineCount = (text, size, width) => text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil((units(l) * size * 1.06) / width)), 0);
+// Widths are estimated on the safe side (no canvas here): Hangul, Hanja and signs such as □ ○ → Ⅱ take a full square.
+const charWidth = (c) => (c >= 0x2030 ? 1 : c >= 65 && c <= 90 ? 0.8 : 0.6);
+const units = (s) => { let n = 0; for (const ch of s) n += charWidth(ch.codePointAt(0)); return n; };
+/** Lines after wrapping at spaces, the way the slides are drawn. */
+function lineCount(text, size, width) {
+  const max = width / (size * 1.06);
+  let lines = 0;
+  for (const para of text.split('\n')) {
+    let used = 0;
+    lines++;
+    for (const word of para.split(/(?<= )/)) {
+      const w = units(word), ink = units(word.trimEnd());
+      if (used + ink <= max) { used += w; continue; }
+      if (used > 0) { lines++; used = 0; }
+      if (ink > max) { // longer than a line: broken between characters
+        for (const ch of word) { const c = charWidth(ch.codePointAt(0)); if (used + c > max) { lines++; used = 0; } used += c; }
+      } else used = w;
+    }
+  }
+  return lines;
+}
 const clean = (s) => s.replace(/[\uE000-\uF8FF]/g, '•').replace(/\t/g, '    ');
 const MARKED = /^\s*([•·∙▪■□○●◦◎◇◆❍ㅇ※▶►☞\-–*]\s|\(?\d{1,2}[.)]|\(?[가-하][.)]\s|[①-⑳㉠-㉻])/;
 const CHAPTER = /^\s*(제\s*\d+\s*[장절편]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\s*[.．]|[IVX]+\.\s)/;

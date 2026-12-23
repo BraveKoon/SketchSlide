@@ -122,18 +122,23 @@ export function newDeck(themeId) {
 }
 
 // Every deck is kept automatically (see main process: recents.js), so switching decks or closing never loses work.
-let saveTimer = 0, savingFile = false, kept = {};
+let saveTimer = 0, savingFile = null, kept = {};
 export function scheduleAutosave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushAutosave, 1200);
 }
-export function flushAutosave() {
+export async function flushAutosave() {
   clearTimeout(saveTimer);
   const d = deck();
-  if (savingFile || d === S.untouched) return Promise.resolve();
-  if (kept.d === d && kept.path === S.filePath && kept.dirty === dirty()) return Promise.resolve(); // nothing new
-  kept = { d, path: S.filePath, dirty: dirty() };
-  return api.autosave({ id: d.id, path: S.filePath, text: saveDeckJson(d), title: d.title, slides: d.slides.length, dirty: dirty() }).catch(() => { kept = {}; });
+  let path = S.filePath, changed = dirty();
+  if (d === S.untouched) return;
+  if (savingFile) { // the save goes first; anything newer than what it wrote is kept afterwards
+    const r = await savingFile;
+    if (r && r.d.id === d.id && r.from === path) { path = r.path; changed = d !== r.d; }
+  }
+  if (kept.d === d && kept.path === path && kept.dirty === changed) return; // nothing new
+  kept = { d, path, dirty: changed };
+  await api.autosave({ id: d.id, path, text: saveDeckJson(d), title: d.title, slides: d.slides.length, dirty: changed }).catch(() => { kept = {}; });
 }
 onLeave(flushAutosave);
 
@@ -162,20 +167,27 @@ export async function openFile() { await flushAutosave(); return showOpened(awai
 export async function openRecent(key) { await flushAutosave(); return showOpened(await api.recent.open(key)); }
 /** A deck or Hancom file dropped onto the window. */
 export async function openDropped(file) {
-  if (/\.sketchslide$/i.test(file.name)) return showOpened({ path: null, text: await file.text(), unsaved: true });
+  if (/\.sketchslide$/i.test(file.name)) { // a copy with its own id, so dropping the same file twice never replaces earlier edits
+    try { setDeck({ ...loadDeck(await file.text()), id: newId('d') }); return true; } catch (err) { toast(err.message); return false; }
+  }
   return showOpened(await api.readHwp({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }));
 }
 export async function saveFile(saveAs = false) {
   if (savingFile) return false;
   clearTimeout(saveTimer);
-  const d = deck();
-  savingFile = true;
-  let r;
-  try { r = await api.saveDeck({ path: S.filePath, id: d.id, text: saveDeckJson(d), name: d.title, slides: d.slides.length, saveAs }); }
-  catch { toast('저장하지 못했어요. 저장 공간이나 폴더 권한을 확인해 주세요.'); return false; }
-  finally { savingFile = false; scheduleAutosave(); }
-  if (r.saved) { markSaved(r.path, d); toast('저장했어요.', { action: { label: '폴더 열기', run: () => api.reveal(r.path) } }); }
-  return r.saved;
+  const d = deck(), from = S.filePath;
+  let done;
+  savingFile = new Promise((res) => { done = res; });
+  let r = null;
+  try { r = await api.saveDeck({ path: from, id: d.id, text: saveDeckJson(d), name: d.title, slides: d.slides.length, saveAs }); }
+  catch { toast('저장하지 못했어요. 저장 공간이나 폴더 권한을 확인해 주세요.'); }
+  // Another deck may have been opened meanwhile: it must not take over this file's path.
+  if (r?.saved && deck().id === d.id && S.filePath === from) markSaved(r.path, d);
+  savingFile = null;
+  done(r?.saved ? { d, from, path: r.path } : null);
+  scheduleAutosave();
+  if (r?.saved) toast('저장했어요.', { action: { label: '폴더 열기', run: () => api.reveal(r.path) } });
+  return !!r?.saved;
 }
 
 // ── export ───────────────────────────────────────────────────────────────────

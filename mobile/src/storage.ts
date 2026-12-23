@@ -20,7 +20,7 @@ function readIndex(): DeckMeta[] {
     return Array.isArray(list) ? list : [];
   } catch { return []; }
 }
-/** Written beside the old file and then swapped in, so a crash or a full disk never costs the last good version. */
+/** Written beside the old file and then swapped in, so a full disk or a crash while writing never costs the last good version. */
 function replaceFile(f: File, text: string) {
   const tmp = new File(dir(), `${f.name}.tmp`);
   tmp.create({ overwrite: true });
@@ -33,6 +33,11 @@ const writeIndex = (list: DeckMeta[]) => replaceFile(indexFile(), JSON.stringify
 export function listDecks(): DeckMeta[] {
   const known = new Map(readIndex().filter((m) => m && typeof m.id === 'string').map((m) => [m.id, m]));
   const list: DeckMeta[] = [];
+  for (const f of dir().list()) { // the swap is remove + move: finish one that was cut off in between
+    if (!(f instanceof File) || !f.name.endsWith('.sketchslide.tmp')) continue;
+    const target = new File(dir(), f.name.slice(0, -'.tmp'.length));
+    try { if (!target.exists) { loadDeck(f.textSync()); f.moveSync(target); } } catch { /* half-written: leave it */ }
+  }
   for (const f of dir().list()) {
     if (!(f instanceof File) || !f.name.endsWith('.sketchslide')) continue;
     const id = f.name.slice(0, -'.sketchslide'.length);

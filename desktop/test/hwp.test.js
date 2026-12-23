@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { createCanvas } from '@napi-rs/canvas';
 import { readHwp, detectHwp } from '../src/shared/hwp.js';
 import { deckFromHwp, MAX_SLIDES } from '../src/shared/hwpdeck.js';
 import { loadDeck, saveDeckJson } from '../src/shared/deck.js';
@@ -90,18 +89,20 @@ test('hwp → deck: long content continues on more slides, nothing is lost and n
   const sentence = '가나다라 마바사아 자차카타 파하 ABC 123 문장이 계속 이어집니다. ';
   const blocks = [P('긴 문서', { size: 20 }), P('□ 개요'), ...Array.from({ length: 30 }, (_, i) => P(`○ ${i}번째 항목 ${sentence.repeat(1 + (i % 4))}`)), P(sentence.repeat(60)),
     { type: 'table', rows: [['번호', '설명', '비고'], ...Array.from({ length: 40 }, (_, i) => [String(i), sentence.repeat(i % 3), ''])] },
+    { type: 'table', rows: [['성취기준', '평가 요소'], ['[12화학Ⅱ02-03] 가역 반응에서 동적 평형을 이해하고 ' + '이상기체방정식을 활용하여 분자량을 구한다 '.repeat(6), '· ABC 관찰']] },
     { type: 'table', rows: [['이름', '설명'], ['가', sentence.repeat(80)]] }];
   const { deck } = await deckFromHwp({ blocks }, { name: 'x.hwp', convertImage: fakeImage });
   const got = deckText(deck);
   for (const b of blocks) for (const t of b.type === 'p' ? [b.text] : b.rows.flat()) for (const w of t.split(/\s+/).filter(Boolean)) assert.ok(got.includes(w), w);
   assert.ok((got.match(/이어집니다/g) || []).length >= (squash(allText(blocks)).match(/이어집니다/g) || []).length);
-  const ctx = createCanvas(10, 10).getContext('2d');
+  // Fixed widths of a typical Korean font: the machines running this test may have no Hangul font, or different ones.
+  const ctx = { font: '', measureText(t) { const px = Number(/([\d.]+)px/.exec(this.font)[1]); return { width: px * [...t].reduce((n, c) => n + (/[가-힣□○]/.test(c) ? 1 : /[A-Z]/.test(c) ? 0.74 : 0.57), 0) }; } };
   for (const s of deck.slides) for (const e of s.elements) {
     assert.ok(e.x >= 0 && e.y >= 0 && e.x + e.w <= 1280 && e.y + e.h <= 720);
-    if (e.type === 'text') assert.ok(layoutText(ctx, e, deck.theme, 1).lines.length * e.size * e.lineHeight <= e.h + e.size, e.text.slice(0, 40));
+    if (e.type === 'text') assert.ok(layoutText(ctx, e, deck.theme, 1).lines.length * e.size * e.lineHeight <= e.h + 1, e.text.slice(0, 40));
     if (e.type === 'table') for (const r of e.rows) for (const c of r) {
       const lines = layoutText(ctx, { ...e, text: c, font: 'body', w: e.w / e.rows[0].length - 24, bullet: false }, deck.theme, 1).lines.length;
-      assert.ok(lines * e.size * 1.25 <= e.h / e.rows.length + e.size, `${e.size}: ${c.slice(0, 30)}`);
+      assert.ok(lines * e.size * 1.25 <= e.h / e.rows.length + 1, `${e.size}: ${c.slice(0, 30)}`);
     }
   }
 });

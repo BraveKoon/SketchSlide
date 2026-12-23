@@ -167,9 +167,11 @@ function buildSlideList() {
 
 // ── whole-UI sync ────────────────────────────────────────────────────────────
 const titleInput = $('title');
+let titleDeck = '';
 function syncTop() {
   const d = deck(), hs = history();
-  if (document.activeElement !== titleInput) titleInput.value = d.title;
+  if (d.id !== titleDeck || document.activeElement !== titleInput) titleInput.value = d.title; // not while typing in it
+  titleDeck = d.id;
   $('btnUndo').disabled = !hs.canUndo; $('btnRedo').disabled = !hs.canRedo;
   document.title = `${d.title}${dirty() ? ' •' : ''} — SketchSlide`;
   $('saveState').textContent = dirty() ? '자동 보관됨' : '저장됨';

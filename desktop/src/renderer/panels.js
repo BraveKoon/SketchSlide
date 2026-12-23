@@ -162,22 +162,56 @@ export function openShapeMenu(anchor) {
 }
 
 // ── welcome ──────────────────────────────────────────────────────────────────
-export async function showWelcome({ draftInfo, onNew, onOpen, onResume }) {
+const ago = (iso) => {
+  const d = new Date(iso), min = Math.floor((Date.now() - d) / 60000);
+  if (min < 1) return '방금';
+  if (min < 60) return `${min}분 전`;
+  if (min < 60 * 24) return `${Math.floor(min / 60)}시간 전`;
+  return `${d.getFullYear() === new Date().getFullYear() ? '' : `${d.getFullYear()}년 `}${d.getMonth() + 1}월 ${d.getDate()}일`;
+};
+/** Recently edited decks. `onRemove` returns the new list. */
+function recentList(items, { onOpen, onRemove }) {
+  const box = h('div.recent-list', {});
+  const fill = (list) => box.replaceChildren(...list.map((r) => {
+    const where = r.path ? r.path.split(/[\\/]/).pop() : '파일로 저장하지 않음';
+    const remove = h('button.btn.ghost.icon', { title: r.unsaved ? '지우기' : '목록에서 빼기 (파일은 그대로 있어요)', 'aria-label': `${r.title} ${r.unsaved ? '지우기' : '목록에서 빼기'}`, onclick: async () => {
+      if (r.unsaved && remove.dataset.sure !== '1') { remove.dataset.sure = '1'; remove.textContent = r.path ? '변경 내용 지우기' : '정말 지우기'; remove.classList.add('danger'); return; }
+      fill(await onRemove(r.key));
+    } }, '✕');
+    return h('div.recent-item' + (r.missing ? '.missing' : ''), {},
+      h('button.recent-open', { disabled: r.missing, title: r.path || '', onclick: () => onOpen(r.key) },
+        h('span.recent-title', {}, r.title), h('span.recent-meta', {}, r.missing ? `${where} · 파일을 찾을 수 없어요` : `${r.path && r.unsaved ? '저장 안 한 변경 있음 · ' : ''}${ago(r.updatedAt)} · ${r.slides}장 · ${where}`)),
+      remove);
+  }), ...(list.length ? [] : [h('p.muted', {}, '아직 편집한 발표가 없어요.')]));
+  fill(items);
+  return box;
+}
+export function openRecentPanel(anchor, items) {
+  openPopover(anchor, h('div.recent-panel', {}, h('h3', {}, '최근에 편집한 발표'),
+    recentList(items, {
+      onOpen: (key) => { closePopover(); A.openRecent(key); }, onRemove: async (key) => { await api.recent.remove(key); return api.recent.list({ id: deck().id, path: S.filePath }); } })));
+}
+
+export function showWelcome({ recents, onNew, onOpen, onRecent, onRemove }) {
   let themeId = 'sketch';
   const root = document.getElementById('welcome');
+  const recentBox = recents.length ? h('section.recent-box', {}, h('h2', {}, '최근에 편집한 발표'),
+    recentList(recents, { onRemove, onOpen: async (key) => { if (await onRecent(key)) root.hidden = true; } })) : null;
   const draw = () => {
-    root.replaceChildren(h('div.welcome-card', {},
-      h('div.logo.big', { 'aria-hidden': 'true' }),
-      h('h1', {}, 'SketchSlide'),
-      h('p.lead', {}, '발표 자료를 쉽고 빠르게. 모든 기능이 무료예요.'),
-      h('div.label', {}, '색 테마를 고르고 시작해요'),
-      h('div.theme-grid.welcome-themes', {}, THEMES.map((t) => h('button.theme-card' + (themeId === t.id ? '.on' : ''), { onclick: () => { themeId = t.id; draw(); } },
-        h('span.theme-sample', { style: { background: t.colors.bg, borderColor: t.colors.line } }, h('i', { style: { background: t.colors.accent } }), h('i', { style: { background: t.colors.accent2 } }), h('i', { style: { background: t.colors.text } })), t.name))),
-      h('div.welcome-actions', {},
-        h('button.btn.primary.big', { onclick: () => { root.hidden = true; onNew(themeId); } }, '새 발표 만들기'),
-        h('button.btn.secondary.big', { onclick: async () => { if (await onOpen()) root.hidden = true; } }, '파일 열기'),
-        draftInfo ? h('button.btn.secondary.big', { onclick: () => { root.hidden = true; onResume(); } }, `이어서 하기 · ${draftInfo}`) : null),
-      h('ul.perks', {}, ['슬라이드 수 제한 없음', '워터마크 없음', '광고 · 로그인 없음', '내 컴퓨터 안에서만 처리'].map((t) => h('li', {}, t)))));
+    root.replaceChildren(h('div.welcome-card' + (recentBox ? '.with-recent' : ''), {},
+      h('div.welcome-main', {},
+        h('div.logo.big', { 'aria-hidden': 'true' }),
+        h('h1', {}, 'SketchSlide'),
+        h('p.lead', {}, '발표 자료를 쉽고 빠르게. 모든 기능이 무료예요.'),
+        h('div.label', {}, '색 테마를 고르고 시작해요'),
+        h('div.theme-grid.welcome-themes', {}, THEMES.map((t) => h('button.theme-card' + (themeId === t.id ? '.on' : ''), { onclick: () => { themeId = t.id; draw(); } },
+          h('span.theme-sample', { style: { background: t.colors.bg, borderColor: t.colors.line } }, h('i', { style: { background: t.colors.accent } }), h('i', { style: { background: t.colors.accent2 } }), h('i', { style: { background: t.colors.text } })), t.name))),
+        h('div.welcome-actions', {},
+          h('button.btn.primary.big', { onclick: () => { root.hidden = true; onNew(themeId); } }, '새 발표 만들기'),
+          h('button.btn.secondary.big', { onclick: async () => { if (await onOpen()) root.hidden = true; } }, '파일 열기')),
+        h('p.muted.open-hint', {}, '한글 문서(hwp · hwpx)도 열어서 슬라이드로 만들 수 있어요'),
+        h('ul.perks', {}, ['슬라이드 수 제한 없음', '워터마크 없음', '광고 · 로그인 없음', '내 컴퓨터 안에서만 처리'].map((t) => h('li', {}, t)))),
+      recentBox));
   };
   draw();
   root.hidden = false;

@@ -5,11 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { buildPptx } from './shared/pptx.js';
 import { buildPdf } from './shared/pdf.js';
 import { fileName, safeName, slideImageName } from './shared/files.js';
+import { readHwp } from './shared/hwp.js';
+import { Recents } from './recents.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FILE_EXT = 'sketchslide';
+const HWP_RE = /\.hwpx?$/i, OPEN_RE = /\.(sketchslide|hwpx?)$/i;
 let mainWin = null;
-let pendingFile = process.argv.find((a, i) => i > 0 && a.toLowerCase().endsWith(`.${FILE_EXT}`)) || null;
+let pendingFile = process.argv.find((a, i) => i > 0 && OPEN_RE.test(a)) || null;
 
 function secureWebPreferences() {
   return { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false };
@@ -41,31 +44,58 @@ function lockDownPermissions() {
 const win = (event) => BrowserWindow.fromWebContents(event.sender) || mainWin;
 const toBuffer = (v) => Buffer.from(v instanceof ArrayBuffer ? new Uint8Array(v) : v);
 const deckFilter = [{ name: 'SketchSlide 발표', extensions: [FILE_EXT] }];
+const openFilters = [{ name: '발표 · 한글 문서', extensions: [FILE_EXT, 'hwp', 'hwpx'] }, ...deckFilter, { name: '한글 문서', extensions: ['hwp', 'hwpx'] }];
 
 // ── files ────────────────────────────────────────────────────────────────────
+const recents = new Recents(app.getPath('userData'));
+const granted = new Set(); // files the user picked or opened: the only ones the window may write to
+const failed = (err) => ({ error: err?.code ? '파일을 읽지 못했어요.' : err?.message || String(err) });
+
+/** Reads what the user opened: a deck, or a Hancom document that the window turns into slides. */
+async function openPath(p) {
+  try {
+    if (HWP_RE.test(p)) return { name: path.basename(p), hwp: readHwp(new Uint8Array(await readFile(p))) };
+    const abs = path.resolve(p);
+    granted.add(abs);
+    return await recents.openPath(abs);
+  } catch (err) { return failed(err); }
+}
 ipcMain.handle('app:initial-file', async () => {
   if (!pendingFile) return null;
   const p = pendingFile; pendingFile = null;
-  try { return { path: p, text: await readFile(p, 'utf8') }; } catch { return null; }
+  return openPath(p);
 });
 ipcMain.handle('deck:open', async (event) => {
-  const { canceled, filePaths } = await dialog.showOpenDialog(win(event), { title: '발표 열기', properties: ['openFile'], filters: deckFilter });
-  if (canceled || !filePaths[0]) return null;
-  return { path: filePaths[0], text: await readFile(filePaths[0], 'utf8') };
+  const { canceled, filePaths } = await dialog.showOpenDialog(win(event), { title: '발표 또는 한글 파일 열기', properties: ['openFile'], filters: openFilters });
+  return canceled || !filePaths[0] ? null : openPath(filePaths[0]);
 });
-ipcMain.handle('deck:save', async (event, { path: p, text, name, saveAs }) => {
-  let target = p;
+ipcMain.handle('deck:read-hwp', (_e, { name, bytes }) => { // dropped onto the window
+  try { return { name: String(name), hwp: readHwp(new Uint8Array(bytes)) }; } catch (err) { return failed(err); }
+});
+ipcMain.handle('deck:save', async (event, { path: p, id, text, name, slides, saveAs }) => {
+  let target = granted.has(p) ? p : null;
   if (!target || saveAs) {
     const r = await dialog.showSaveDialog(win(event), { title: '발표 저장', defaultPath: path.join(app.getPath('documents'), fileName(name, FILE_EXT)), filters: deckFilter });
     if (r.canceled || !r.filePath) return { saved: false };
-    target = r.filePath;
+    target = path.resolve(r.filePath);
+    granted.add(target);
   }
   await writeFile(target, text, 'utf8');
+  await recents.saved({ id, from: granted.has(p) ? p : null, to: target, title: name, slides }).catch(() => {});
   return { saved: true, path: target };
 });
-const draftPath = () => path.join(app.getPath('userData'), 'draft.sketchslide');
-ipcMain.handle('draft:save', async (_e, text) => { await mkdir(app.getPath('userData'), { recursive: true }); await writeFile(draftPath(), text, 'utf8'); });
-ipcMain.handle('draft:load', async () => { try { return await readFile(draftPath(), 'utf8'); } catch { return null; } });
+ipcMain.handle('deck:autosave', (_e, d) => recents.autosave({ ...d, path: granted.has(d.path) ? d.path : null }));
+ipcMain.handle('recent:list', async (_e, current) => { // `current`: the deck being edited, left out of its own list
+  const key = current ? Recents.key(current.id, current.path) : null;
+  return (await recents.list()).filter((e) => e.key !== key);
+});
+ipcMain.handle('recent:open', async (_e, key) => {
+  try { const r = await recents.open(key); if (r.path) granted.add(r.path); return r; } catch (err) { return failed(err); }
+});
+ipcMain.handle('recent:revert', async (_e, p) => {
+  try { if (!granted.has(p)) throw new Error('파일을 찾을 수 없어요.'); return await recents.revert(p); } catch (err) { return failed(err); }
+});
+ipcMain.handle('recent:remove', (_e, key) => recents.remove(String(key)));
 ipcMain.handle('images:pick', async (event) => {
   const { canceled, filePaths } = await dialog.showOpenDialog(win(event), {
     title: '사진 고르기', properties: ['openFile', 'multiSelections'], filters: [{ name: '사진', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic'] }],
@@ -182,17 +212,25 @@ ipcMain.on('present:end', endPresentation);
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 app.on('second-instance', (_e, argv) => {
-  const f = argv.find((a) => a.toLowerCase().endsWith(`.${FILE_EXT}`));
-  if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); if (f) readFile(f, 'utf8').then((text) => send(mainWin, 'app:open-file', { path: f, text })).catch(() => {}); }
+  const f = argv.find((a, i) => i > 0 && OPEN_RE.test(a));
+  if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); if (f) openPath(f).then((r) => send(mainWin, 'app:open-file', r)); }
 });
 app.on('open-file', (e, p) => { // macOS double-click on a .sketchslide
   e.preventDefault();
-  if (mainWin) readFile(p, 'utf8').then((text) => send(mainWin, 'app:open-file', { path: p, text })).catch(() => {});
+  if (mainWin) openPath(p).then((r) => send(mainWin, 'app:open-file', r));
   else pendingFile = p;
 });
 app.whenReady().then(() => {
+  if (gotLock) recents.migrate(path.join(app.getPath('userData'), 'draft.sketchslide')).catch(() => {});
   lockDownPermissions();
   createMainWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createMainWindow(); });
+});
+let quitting = false; // let the last autosave reach the disk first
+app.on('will-quit', (e) => {
+  if (quitting) return;
+  e.preventDefault();
+  // Not from inside this event: quitting again before it has returned is ignored, and the app would stay open.
+  recents.idle().finally(() => setImmediate(() => { quitting = true; app.quit(); }));
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

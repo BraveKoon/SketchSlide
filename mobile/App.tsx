@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet } from 'react-native';
+import { Alert, AppState, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { createDeck, loadDeck, newId, type Deck } from './src/shared/deck';
 import { slideFromTemplate, STARTER_TEMPLATES } from './src/shared/templates';
+import { detectHwp, readHwp } from './src/shared/hwp';
+import { deckFromHwp } from './src/shared/hwpdeck';
+import { convertImage } from './src/media';
 import { listDecks, openDeck, removeDeck, saveDeck, type DeckMeta } from './src/storage';
 import { EditorScreen } from './src/screens/EditorScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
@@ -17,6 +20,7 @@ type Screen = { name: 'home' } | { name: 'editor'; deck: Deck } | { name: 'prese
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'home' });
   const [decks, setDecks] = useState<DeckMeta[]>([]);
+  const [busy, setBusy] = useState(false);
   const latest = useRef<Deck | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -34,6 +38,12 @@ export default function App() {
     if (latest.current) { try { saveDeck(latest.current); } catch { Alert.alert('저장하지 못했어요', '저장 공간이 부족한지 확인해 주세요.'); } }
   }, []);
 
+  // Leaving the app may end it without notice: keep the last change right away.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => { if (state !== 'active' && saveTimer.current) flush(); });
+    return () => sub.remove();
+  }, [flush]);
+
   const startNew = (themeId: string) => {
     const deck = createDeck({ themeId, slides: STARTER_TEMPLATES.map(slideFromTemplate) });
     latest.current = deck;
@@ -47,19 +57,29 @@ export default function App() {
   const importFile = async () => {
     const res = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false });
     if (res.canceled || !res.assets[0]) return;
+    setBusy(true);
     try {
-      const text = await new File(res.assets[0].uri).text();
-      const deck = { ...loadDeck(text), id: newId('d') }; // a copy, so the original is never overwritten
+      await new Promise((done) => setTimeout(done, 50)); // let the busy state appear first
+      const file = new File(res.assets[0].uri);
+      const bytes = await file.bytes();
+      let deck: Deck, note = '';
+      if (detectHwp(bytes) || /\.hwpx?$/i.test(res.assets[0].name)) {
+        const r = await deckFromHwp(readHwp(bytes), { name: res.assets[0].name, convertImage });
+        deck = r.deck;
+        note = [r.skippedImages ? `그림 ${r.skippedImages}개는 지원하지 않는 형식이라 뺐어요.` : '', r.truncated ? `내용이 길어 앞의 ${deck.slides.length}장까지만 옮겼어요.` : ''].filter(Boolean).join('\n');
+      } else deck = { ...loadDeck(await file.text()), id: newId('d') }; // a copy, so the original is never overwritten
       latest.current = deck; saveDeck(deck);
       setScreen({ name: 'editor', deck });
+      if (note) Alert.alert('슬라이드로 옮겼어요', note);
     } catch (e) { Alert.alert('열 수 없어요', e instanceof Error ? e.message : 'SketchSlide 파일이 아니에요.'); }
+    finally { setBusy(false); }
   };
   const goHome = () => { flush(); latest.current = null; refresh(); setScreen({ name: 'home' }); };
 
   return (
     <SafeAreaProvider style={styles.root}>
       <StatusBar style={screen.name === 'present' ? 'light' : 'dark'} />
-      {screen.name === 'home' ? <HomeScreen decks={decks} onNew={startNew} onOpen={open} onImport={importFile} onDelete={(id) => { removeDeck(id); refresh(); }} /> : null}
+      {screen.name === 'home' ? <HomeScreen decks={decks} busy={busy} onNew={startNew} onOpen={open} onImport={importFile} onDelete={(id) => { removeDeck(id); refresh(); }} /> : null}
       {screen.name === 'editor' ? (
         <EditorScreen key={screen.deck.id} initial={screen.deck} onHome={goHome} onChange={onChange}
           onPresent={(deck, start) => { flush(); setScreen({ name: 'present', deck, start, back: deck }); }} />

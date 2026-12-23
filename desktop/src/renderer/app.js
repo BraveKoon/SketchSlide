@@ -1,10 +1,10 @@
-import { SLIDE_W, SLIDE_H, saveDeckJson, loadDeck } from '../shared/deck.js';
+import { SLIDE_W, SLIDE_H } from '../shared/deck.js';
 import * as E from '../shared/edit.js';
 import { S, deck, slide, selected, update, select, goto, undo, redo, onChange, viewDeck, history, dirty, notify } from './store.js';
 import { h, toast, ensureImages, getImage, drawSlideTo, modalOpen, closeModal, popoverOpen, closePopover } from './util.js';
 import { fontString, layoutText, tableMetrics } from './render.js';
 import * as A from './actions.js';
-import { buildInspector, openTemplates, openThemePanel, openExportPanel, openPresentPanel, openShapeMenu, showWelcome } from './panels.js';
+import { buildInspector, openTemplates, openThemePanel, openExportPanel, openPresentPanel, openShapeMenu, openRecentPanel, showWelcome } from './panels.js';
 
 const api = window.sketchslide;
 const $ = (id) => document.getElementById(id);
@@ -172,7 +172,8 @@ function syncTop() {
   if (document.activeElement !== titleInput) titleInput.value = d.title;
   $('btnUndo').disabled = !hs.canUndo; $('btnRedo').disabled = !hs.canRedo;
   document.title = `${d.title}${dirty() ? ' •' : ''} — SketchSlide`;
-  $('saveState').textContent = dirty() ? '저장 안 됨' : '저장됨';
+  $('saveState').textContent = dirty() ? '자동 보관됨' : '저장됨';
+  $('saveState').title = dirty() ? '이 컴퓨터에 자동으로 보관돼요. 파일로 만들려면 저장을 누르세요.' : '';
 }
 let notesKey = null;
 function syncNotes() {
@@ -185,18 +186,11 @@ function renderAll() {
   ensureImages(deck(), () => { thumbCache = new WeakMap(); renderAll(); });
   syncTop(); buildSlideList(); drawStage(); drawOverlay(); syncNotes();
   $('inspector').replaceChildren(buildInspector());
-  scheduleAutosave();
+  A.scheduleAutosave();
 }
 onChange(renderAll);
 
 function renderLive() { drawStage(); drawOverlay(); }
-
-// ── autosave (draft restored from the welcome screen) ───────────────────────
-let saveTimer = 0;
-function scheduleAutosave() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => api.saveDraft(saveDeckJson(deck())).catch(() => {}), 1200);
-}
 
 // ── pointer: select / move / resize ──────────────────────────────────────────
 function hit(p) {
@@ -270,12 +264,20 @@ async function filesToImages(files) {
 }
 stage.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
 stage.addEventListener('drop', async (e) => {
-  if (!e.dataTransfer.files.length) return;
+  if (!e.dataTransfer.files.length || documentIn(e.dataTransfer.files)) return; // documents: handled for the whole window below
   e.preventDefault();
   const imgs = await filesToImages(e.dataTransfer.files);
   if (!imgs.length) return toast('사진 파일(JPG, PNG)만 놓을 수 있어요.');
   const target = hit(toSlide(e));
   await A.insertPhotos(imgs, target?.type === 'image' ? target.id : null);
+});
+const documentIn = (files) => [...files].find((f) => /\.(hwpx?|sketchslide)$/i.test(f.name));
+document.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', async (e) => {
+  const f = documentIn(e.dataTransfer.files);
+  if (!f) return;
+  e.preventDefault();
+  if (await A.openDropped(f)) { closeModal(); $('welcome').hidden = true; }
 });
 document.addEventListener('paste', async (e) => {
   if (e.target.closest?.('textarea,input')) return;
@@ -327,31 +329,24 @@ $('btnTheme').onclick = (e) => openThemePanel(e.currentTarget);
 $('btnExport').onclick = (e) => openExportPanel(e.currentTarget);
 $('btnPresent').onclick = (e) => openPresentPanel(e.currentTarget);
 $('btnOpen').onclick = () => A.openFile();
+$('btnRecent').onclick = async (e) => { const at = e.currentTarget; await A.flushAutosave(); openRecentPanel(at, await api.recent.list({ id: deck().id, path: S.filePath })); };
 $('btnSave').onclick = () => A.saveFile();
 $('btnHome').onclick = () => startWelcome();
 titleInput.addEventListener('input', () => update((d) => E.setTitle(d, titleInput.value || '제목 없는 발표'), 'title'));
 titleInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') titleInput.blur(); });
 $('notes').addEventListener('input', (e) => update((d) => E.setNotes(d, S.si, e.target.value), `notes:${slide().id}`));
-window.addEventListener('beforeunload', () => { api.saveDraft(saveDeckJson(deck())); });
+window.addEventListener('beforeunload', () => { A.flushAutosave(); });
 
-api.onOpenFile((f) => A.loadFromText(f.text, f.path));
+api.onOpenFile(async (f) => { if (await A.showOpened(f)) $('welcome').hidden = true; });
 
 // ── start-up ─────────────────────────────────────────────────────────────────
 async function startWelcome() {
-  const text = await api.loadDraft();
-  let draft = null;
-  if (text) { try { draft = loadDeck(text); } catch { /* ignore a broken draft */ } }
-  showWelcome({
-    draftInfo: draft ? `${draft.title} (${draft.slides.length}장)` : null,
-    onNew: (themeId) => A.newDeck(themeId),
-    onOpen: () => A.openFile(),
-    onResume: () => A.loadFromText(text),
-  });
+  await A.flushAutosave();
+  showWelcome({ recents: await api.recent.list(), onNew: A.newDeck, onOpen: A.openFile, onRecent: A.openRecent, onRemove: async (key) => { await api.recent.remove(key); return api.recent.list(); } });
 }
 (async function boot() {
   A.newDeck('sketch');
   fitStage();
-  const initial = await api.initialFile();
-  if (initial && A.loadFromText(initial.text, initial.path)) { $('welcome').hidden = true; return; }
+  if (await A.showOpened(await api.initialFile())) return;
   startWelcome();
 })();

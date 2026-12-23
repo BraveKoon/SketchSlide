@@ -23,7 +23,7 @@ export function h(tag, attrs, ...children) {
 let toastTimer = 0;
 export function toast(message, { action, ms = 4200 } = {}) {
   const box = document.getElementById('toast');
-  box.replaceChildren(h('span', {}, message), action ? h('button.link', { onclick: () => { box.hidden = true; action.run(); } }, action.label) : null);
+  box.replaceChildren(h('span', {}, message), ...(action ? [h('button.link', { onclick: () => { box.hidden = true; action.run(); } }, action.label)] : []));
   box.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { box.hidden = true; }, ms);

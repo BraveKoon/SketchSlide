@@ -14,7 +14,7 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 function writeCache(name: string, bytes: Uint8Array | string): File {
   const f = new File(Paths.cache, name);
   f.create({ overwrite: true });
-  f.write(bytes as never);
+  f.writeSync(bytes as never); // finished before the share sheet opens
   return f;
 }
 

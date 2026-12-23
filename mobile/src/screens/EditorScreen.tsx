@@ -1,28 +1,26 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
-import { SLIDE_W, SLIDE_H, fitInside, makeImage, makeShape, makeTable, makeText, visibleSlides, type Deck, type Element, type ImageEl, type Rect, type ShapeEl, type TableEl, type TextEl } from '../shared/deck';
+import { SLIDE_W, SLIDE_H, fitInside, makeImage, makeShape, makeTable, makeText, type Deck, type Element, type ImageEl, type Rect, type ShapeEl, type TableEl, type TextEl } from '../shared/deck';
 import * as E from '../shared/edit';
 import { slideFromTemplate } from '../shared/templates';
 import { SHAPES } from '../shared/shapes';
 import { resolveColor } from '../shared/themes';
 import { pickPhoto } from '../media';
-import { exportDeckFile, exportPdf, exportPngToPhotos, exportPngZip, exportPptx, shareFile } from '../exporter';
+import { useExporter } from '../useExporter';
 import { useEditor } from '../useEditor';
 import { Button, Sheet, Tool } from '../components/ui';
 import { EditorCanvas } from '../components/EditorCanvas';
-import { ExportHost, type ExportHostHandle } from '../components/ExportHost';
+import { ExportHost } from '../components/ExportHost';
 import { SlideView } from '../components/SlideView';
-import { ExportSheet, SlidesSheet, TableEditModal, TemplateSheet, TextEditModal, ThemeSheet, type ExportKind, type ExportState } from '../components/Sheets';
+import { ExportSheet, SlidesSheet, TableEditModal, TemplateSheet, TextEditModal, ThemeSheet } from '../components/Sheets';
 import { colors, radius } from '../theme';
-import type { File } from 'expo-file-system';
 
 const SWATCH_TOKENS = ['text', 'sub', 'accent', 'accent2', 'surface', 'bg', 'white'] as const;
 type Mode = 'main' | 'color' | 'fill' | 'stroke' | 'headerFill' | 'align';
 
-export function EditorScreen({ initial, onHome, onPresent, onChange }: {
-  initial: Deck; onHome: () => void; onPresent: (deck: Deck, start: number) => void; onChange: (deck: Deck) => void;
+export function EditorScreen({ initial, onBack, onPresent, onChange }: {
+  initial: Deck; onBack: () => void; onPresent: (deck: Deck, start: number) => void; onChange: (deck: Deck) => void;
 }) {
   const ed = useEditor(initial);
   const { deck, slide, index, selected, update, setSelId } = ed;
@@ -31,9 +29,7 @@ export function EditorScreen({ initial, onHome, onPresent, onChange }: {
   const [sheet, setSheet] = useState<null | 'template' | 'theme' | 'slides' | 'export' | 'shape'>(null);
   const [textEdit, setTextEdit] = useState<{ id: string; kind: 'text' | 'notes' | 'title' } | null>(null);
   const [tableEdit, setTableEdit] = useState<string | null>(null);
-  const [exportState, setExportState] = useState<ExportState>({ phase: 'idle' });
-  const shareRef = useRef<{ file: File; mime: string; uti: string; title: string } | null>(null);
-  const host = useRef<ExportHostHandle>(null);
+  const exporter = useExporter();
   const stripRef = useRef<FlatList>(null);
 
   useEffect(() => { onChange(deck); }, [deck]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -90,41 +86,6 @@ export function EditorScreen({ initial, onHome, onPresent, onChange }: {
       { text: '지우기', style: 'destructive', onPress: () => { update((d) => E.deleteSlide(d, i)); ed.setIndex(Math.min(index, Math.max(0, deck.slides.length - 2))); } },
     ]);
   };
-
-  // ── export ─────────────────────────────────────────────────────────────────
-  const runExport = async (kind: ExportKind) => {
-    const progress = (label: string) => (done: number, total: number) => setExportState({ phase: 'working', label, done, total });
-    const renderPng = (s: Parameters<ExportHostHandle['renderPng']>[0]) => host.current!.renderPng(s);
-    try {
-      let msg = '';
-      if (kind === 'pptx') {
-        setExportState({ phase: 'working', label: 'PowerPoint 파일을 만들고 있어요…', done: 0, total: 0 });
-        shareRef.current = { file: await exportPptx(deck), mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', uti: 'org.openxmlformats.presentationml.presentation', title: 'PowerPoint 저장·공유' };
-        msg = 'PowerPoint 파일이 만들어졌어요';
-      } else if (kind === 'pdf') {
-        setExportState({ phase: 'working', label: 'PDF를 만들고 있어요…', done: 0, total: visibleSlides(deck).length });
-        shareRef.current = { file: await exportPdf(deck, renderPng, progress('PDF를 만들고 있어요…')), mime: 'application/pdf', uti: 'com.adobe.pdf', title: 'PDF 저장·공유' };
-        msg = 'PDF가 만들어졌어요';
-      } else if (kind === 'zip') {
-        setExportState({ phase: 'working', label: '이미지를 만들고 있어요…', done: 0, total: visibleSlides(deck).length });
-        shareRef.current = { file: await exportPngZip(deck, renderPng, progress('이미지를 만들고 있어요…')), mime: 'application/zip', uti: 'public.zip-archive', title: 'PNG 묶음 공유' };
-        msg = 'PNG 묶음이 만들어졌어요';
-      } else if (kind === 'photos') {
-        setExportState({ phase: 'working', label: '사진 앨범에 저장하고 있어요…', done: 0, total: visibleSlides(deck).length });
-        const n = await exportPngToPhotos(deck, renderPng, progress('사진 앨범에 저장하고 있어요…'));
-        shareRef.current = null;
-        msg = `사진 앨범에 ${n}장을 저장했어요`;
-      } else {
-        shareRef.current = { file: exportDeckFile(deck), mime: 'application/json', uti: 'public.json', title: 'SketchSlide 파일 저장·공유' };
-        msg = 'SketchSlide 파일이 만들어졌어요';
-      }
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      setExportState({ phase: 'done', message: msg, canShare: !!shareRef.current });
-    } catch (e) {
-      setExportState({ phase: 'error', message: `내보내는 중 문제가 생겼어요. ${e instanceof Error ? e.message : ''}` });
-    }
-  };
-  const share = () => { const s = shareRef.current; if (s) shareFile(s.file, s.mime, s.uti, s.title).catch(() => {}); };
 
   // ── bottom bars ────────────────────────────────────────────────────────────
   const row = (children: React.ReactNode) => <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolRow} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
@@ -206,15 +167,15 @@ export function EditorScreen({ initial, onHome, onPresent, onChange }: {
     <SafeAreaView style={styles.root} edges={['top', 'left', 'right', 'bottom']}>
       {/* top bar */}
       <View style={styles.top}>
-        <Pressable onPress={onHome} accessibilityRole="button" accessibilityLabel="홈으로" hitSlop={8} style={styles.back}><Text style={styles.backText}>‹</Text></Pressable>
+        <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="뒤로" hitSlop={8} style={styles.back}><Text style={styles.backText}>‹</Text></Pressable>
         <Pressable style={{ flex: 1 }} onPress={() => setTextEdit({ id: 'title', kind: 'title' })} accessibilityRole="button" accessibilityLabel={`발표 제목 ${deck.title}, 눌러서 바꾸기`}>
           <Text style={styles.title} numberOfLines={1}>{deck.title}</Text>
-          <Text style={styles.saved}>자동 저장됨 · {index + 1}/{deck.slides.length}장</Text>
+          <Text style={styles.saved} numberOfLines={1}>{index + 1}/{deck.slides.length}장 · 자동 저장됨</Text>
         </Pressable>
         <Pressable onPress={ed.undo} disabled={!ed.canUndo} accessibilityRole="button" accessibilityLabel="되돌리기" style={[styles.icon, !ed.canUndo && { opacity: 0.3 }]}><Text style={styles.iconText}>↶</Text></Pressable>
         <Pressable onPress={ed.redo} disabled={!ed.canRedo} accessibilityRole="button" accessibilityLabel="다시 실행" style={[styles.icon, !ed.canRedo && { opacity: 0.3 }]}><Text style={styles.iconText}>↷</Text></Pressable>
         <Button label="▶ 발표" onPress={() => onPresent(deck, index)} style={styles.topBtn} />
-        <Button label="내보내기" variant="secondary" onPress={() => { setExportState({ phase: 'idle' }); setSheet('export'); }} style={styles.topBtn} />
+        <Button label="내보내기" variant="secondary" onPress={() => { exporter.reset(); setSheet('export'); }} style={styles.topBtn} />
       </View>
 
       {/* canvas */}
@@ -257,7 +218,7 @@ export function EditorScreen({ initial, onHome, onPresent, onChange }: {
         onDuplicate={(i) => { update((d) => E.duplicateSlide(d, i)); ed.setIndex(i + 1); }}
         onToggleHidden={(i) => update((d) => E.toggleHidden(d, i))}
         onDelete={confirmDeleteSlide} />
-      <ExportSheet visible={sheet === 'export'} state={exportState} hidden={hiddenCount} onStart={runExport} onShare={share} onBack={() => setExportState({ phase: 'idle' })} onClose={() => setSheet(null)} />
+      <ExportSheet visible={sheet === 'export'} state={exporter.state} hidden={hiddenCount} onStart={(kind) => exporter.run(deck, kind)} onShare={exporter.share} onBack={exporter.reset} onClose={() => setSheet(null)} />
       <Sheet visible={sheet === 'shape'} title="도형 넣기" onClose={() => setSheet(null)}>
         <View style={styles.shapeGrid}>{SHAPES.map((s) => <Tool key={s.id} wide label={s.label} onPress={() => addShape(s.id)} />)}</View>
       </Sheet>
@@ -272,7 +233,7 @@ export function EditorScreen({ initial, onHome, onPresent, onChange }: {
         }} />
       <TableEditModal visible={!!tableEl} table={tableEl} onCancel={() => setTableEdit(null)}
         onDone={(rows) => { if (tableEdit) update((d) => E.updateElement(d, index, tableEdit, { rows })); setTableEdit(null); }} />
-      <ExportHost ref={host} deck={deck} />
+      <ExportHost ref={exporter.host} deck={deck} />
     </SafeAreaView>
   );
 }
@@ -281,7 +242,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   top: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   back: { width: 36, height: 40, alignItems: 'center', justifyContent: 'center' },
-  backText: { fontSize: 34, lineHeight: 36, color: colors.text },
+  backText: { fontSize: 34, lineHeight: 36, color: colors.accentPress },
   title: { fontSize: 16, fontWeight: '800', color: colors.text },
   saved: { fontSize: 11, color: colors.sub },
   icon: { width: 34, height: 40, alignItems: 'center', justifyContent: 'center' },
